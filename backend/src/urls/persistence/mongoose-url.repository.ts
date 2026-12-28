@@ -49,7 +49,7 @@ export class MongooseUrlRepository implements UrlRepository {
   async findPageForUser(query: UserUrlPageQuery): Promise<UserUrlPage> {
     const filter: QueryFilter<ShortUrl> = { userId: new Types.ObjectId(query.userId) };
     if (query.search) {
-      const escapedSearch = query.search.replace(/[.*+?^$()|{}[\]\\]/g, '\\      const escapedSearch = query.search.replace(/[.*+?^${}()|[\\]\\]/g, '\\$&');');
+      const escapedSearch = query.search.replace(/[.*+?^$()|{}[\]\\]/g, '\\$&');
       const searchExpression = new RegExp(escapedSearch, 'i');
       filter.$or = [
         { originalUrl: searchExpression },
