@@ -74,7 +74,7 @@ export default function DashboardPage() {
 
 
 
-   const handleCreated = (_createdUrl: ShortUrlData): void => {
+   const handleCreated = (): void => {
       setSearch('');
       setDebouncedSearch('');
       setCurrentPage(1);
