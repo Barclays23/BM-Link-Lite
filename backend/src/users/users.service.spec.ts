@@ -1,9 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import { UsersService } from './users.service.js';
-import {
-  DuplicateUserEmailError,
-  type UserRepository,
-} from './interfaces/user.repository.js';
+import { DuplicateUserEmailError } from './errors/duplicate-user-email.error.js';
+import type { UserRepository } from './interfaces/user.repository.js';
 import type { PasswordHasher } from './security/password-hasher.interface.js';
 
 describe('UsersService', () => {
@@ -36,20 +34,18 @@ describe('UsersService', () => {
       hash: vi.fn().mockResolvedValue('secure-password-hash'),
       compare: vi.fn(),
     };
-
     service = new UsersService(
       repository as unknown as UserRepository,
       passwordHasher as unknown as PasswordHasher,
     );
   });
 
-  it('normalizes the email and hashes the password before saving a user', async () => {
+  it('normalizes email and hashes the password before saving', async () => {
     const result = await service.createUser({
       name: ' Sajeer ',
       email: ' USER@Example.com ',
       password: 'plain-password',
     });
-
     expect(passwordHasher.hash).toHaveBeenCalledWith('plain-password');
     expect(repository.create).toHaveBeenCalledWith({
       name: 'Sajeer',
@@ -59,36 +55,28 @@ describe('UsersService', () => {
     expect(result.email).toBe('user@example.com');
   });
 
-  it('rejects an email that already exists without hashing the password', async () => {
+  it('rejects an existing email without hashing the password', async () => {
     repository.emailExists.mockResolvedValue(true);
-
-    await expect(
-      service.createUser({
-        name: 'Sajeer',
-        email: 'USER@example.com',
-        password: 'plain-password',
-      }),
-    ).rejects.toBeInstanceOf(ConflictException);
-
+    await expect(service.createUser({
+      name: 'Sajeer',
+      email: 'USER@example.com',
+      password: 'plain-password',
+    })).rejects.toBeInstanceOf(ConflictException);
     expect(passwordHasher.hash).not.toHaveBeenCalled();
     expect(repository.create).not.toHaveBeenCalled();
   });
 
   it('handles a duplicate email detected by the database during a race', async () => {
     repository.create.mockRejectedValue(new DuplicateUserEmailError());
-
-    await expect(
-      service.createUser({
-        name: 'Sajeer',
-        email: 'user@example.com',
-        password: 'plain-password',
-      }),
-    ).rejects.toBeInstanceOf(ConflictException);
+    await expect(service.createUser({
+      name: 'Sajeer',
+      email: 'user@example.com',
+      password: 'plain-password',
+    })).rejects.toBeInstanceOf(ConflictException);
   });
 
   it('normalizes email lookups', async () => {
     await service.emailExists(' USER@Example.com ');
-
     expect(repository.emailExists).toHaveBeenCalledWith('user@example.com');
   });
 });

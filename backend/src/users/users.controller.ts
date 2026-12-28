@@ -1,39 +1,22 @@
-
-import {
-  Body,
-  Controller,
-  Get,
-  Post,
-  Query,
-} from '@nestjs/common';
-import { UsersService } from './users.service.js';
+import { Body, Controller, Get, Inject, Post, Query } from '@nestjs/common';
 import { CreateUserDto } from './dto/create-user.dto.js';
-
-
-
+import { USERS_SERVICE, type UsersServiceContract } from './interfaces/users.service.interface.js';
 
 @Controller('users')
 export class UsersController {
-    // NestJS injects UsersService automatically.
-    constructor(
-        private readonly _usersService: UsersService,
-    ) {}
+  constructor(
+    @Inject(USERS_SERVICE)
+    private readonly usersService: UsersServiceContract,
+  ) {}
 
-    // POST /api/users
-    @Post()
-    async createUser(@Body() createUserDto: CreateUserDto) {
-        return this._usersService.createUser(createUserDto);
-    }
+  @Post()
+  createUser(@Body() createUserDto: CreateUserDto) {
+    return this.usersService.createUser(createUserDto);
+  }
 
-    // GET /api/users/check-email?email=test@example.com
-    // Development-only endpoint to understand database queries.
-    @Get('check-email')
-    async checkEmail(@Query('email') email: string) {
-        const exists = await this._usersService.emailExists(email);
-
-        return {
-            email,
-            exists,
-        };
-    }
+  @Get('check-email')
+  async checkEmail(@Query('email') email: string) {
+    const exists = await this.usersService.emailExists(email);
+    return { email, exists };
+  }
 }

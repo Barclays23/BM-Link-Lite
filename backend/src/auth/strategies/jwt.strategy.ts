@@ -1,8 +1,8 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
-import { UsersService } from '../../users/users.service.js';
+import { USERS_SERVICE, type UsersServiceContract } from '../../users/interfaces/users.service.interface.js';
 
 interface JwtPayload {
   sub: string;
@@ -16,7 +16,8 @@ interface JwtPayload {
 export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(
     configService: ConfigService,
-    private readonly usersService: UsersService,
+    @Inject(USERS_SERVICE)
+    private readonly usersService: UsersServiceContract,
   ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
@@ -31,15 +32,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     }
 
     const user = await this.usersService.findAuthUserById(payload.sub);
-
     if (!user || user.tokenVersion !== payload.tokenVersion) {
       throw new UnauthorizedException('Session expired. Please log in again.');
     }
 
-    return {
-      userId: user.id,
-      name: user.name,
-      email: user.email,
-    };
+    return { userId: user.id, name: user.name, email: user.email };
   }
 }
