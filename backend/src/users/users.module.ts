@@ -1,10 +1,12 @@
 import { Module } from '@nestjs/common';
+import { MongooseModule } from '@nestjs/mongoose';
 import { UsersController } from './users.controller.js';
 import { UsersService } from './users.service.js';
-import { MongooseModule } from '@nestjs/mongoose';
 import { User, UserSchema } from './schemas/user.schema.js';
-
-
+import { USER_REPOSITORY } from './interfaces/user.repository.js';
+import { MongooseUserRepository } from './persistence/mongoose-user.repository.js';
+import { PASSWORD_HASHER } from './security/password-hasher.interface.js';
+import { BcryptPasswordHasher } from './security/bcrypt-password.hasher.js';
 
 @Module({
   imports: [
@@ -12,15 +14,18 @@ import { User, UserSchema } from './schemas/user.schema.js';
       { name: User.name, schema: UserSchema },
     ]),
   ],
-
-  // HTTP routes belonging to this module.
   controllers: [UsersController],
-
-  // Services and other providers managed by NestJS.
-  providers: [UsersService],
-
-  // Allow other modules, such as AuthModule, to use UsersService.
-  exports: [UsersService, MongooseModule],
+  providers: [
+    UsersService,
+    {
+      provide: USER_REPOSITORY,
+      useClass: MongooseUserRepository,
+    },
+    {
+      provide: PASSWORD_HASHER,
+      useClass: BcryptPasswordHasher,
+    },
+  ],
+  exports: [UsersService, PASSWORD_HASHER],
 })
-
 export class UsersModule {}

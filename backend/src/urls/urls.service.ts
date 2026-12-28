@@ -1,186 +1,134 @@
 import {
-    ConflictException,
-    Injectable,
-    NotFoundException,
-    ServiceUnavailableException,
+  ConflictException,
+  Inject,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
-
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
-import { randomBytes } from 'node:crypto';
-
-import { ShortUrl } from './schemas/url.schema.js';
 import { CreateUrlDto } from './dto/create-url.dto.js';
-import { ConfigService } from '@nestjs/config';
 import { GetUrlsQueryDto } from './dto/get-urls.dto.js';
-
-
+import {
+  DuplicateOriginalUrlError,
+  DuplicateShortCodeError,
+  URL_REPOSITORY,
+  SHORT_URL_BASE,
+  type UrlRepository,
+} from './interfaces/url.repository.js';
+import {
+  SHORT_CODE_GENERATOR,
+  type ShortCodeGenerator,
+} from './interfaces/short-code-generator.interface.js';
 
 @Injectable()
 export class UrlsService {
-    constructor(
-        @InjectModel(ShortUrl.name)
-        private readonly urlModel: Model<ShortUrl>,
-        private readonly _configService: ConfigService,
-    ) {}
+  constructor(
+    @Inject(URL_REPOSITORY)
+    private readonly urlRepository: UrlRepository,
+    @Inject(SHORT_CODE_GENERATOR)
+    private readonly shortCodeGenerator: ShortCodeGenerator,
+    @Inject(SHORT_URL_BASE)
+    private readonly shortUrlBase: string,
+  ) {}
 
+  async createUrl(createUrlDto: CreateUrlDto, userId: string) {
+    const existingUrl = await this.urlRepository.findByOriginalUrl(
+      createUrlDto.originalUrl,
+      userId,
+    );
 
-    async createUrl(createUrlDto: CreateUrlDto, userId: string) {
-        const ownerId = new Types.ObjectId(userId);
-
-        const existingUrl = await this.urlModel.findOne({
-            originalUrl: createUrlDto.originalUrl,
-            userId: ownerId,
-        }).exec();
-
-        if (existingUrl) {
-            throw new ConflictException('You have already shortened this URL.');
-        }
-
-        for (let attempt = 0; attempt < 5; attempt++) {
-            const shortCode = this.generateShortCode();
-
-            try {
-                const savedUrlDoc = await this.urlModel.create({
-                    originalUrl: createUrlDto.originalUrl,
-                    shortCode,
-                    userId: ownerId,
-                    clickCount: 0,
-                });
-
-                // Keep this setting aligned with the public redirect route.
-                const baseUrl = this._configService
-                    .getOrThrow<string>('SHORT_URL_BASE')
-                    .replace(/\/+$/, '');
-
-                return {
-                    id: savedUrlDoc._id.toString(),
-                    originalUrl: savedUrlDoc.originalUrl,
-                    shortCode: savedUrlDoc.shortCode,
-                    shortUrl: `${baseUrl}/${savedUrlDoc.shortCode}`,
-                    clickCount: savedUrlDoc.clickCount,
-                    createdAt: savedUrlDoc.createdAt,
-                };
-
-            } catch (error: unknown) {
-                const duplicateKey =
-                    typeof error === 'object' &&
-                    error !== null &&
-                    'code' in error &&
-                    error.code === 11000;
-
-                if (duplicateKey) {
-                    continue;
-                }
-
-                throw error;
-            }
-        }
-
-        throw new ServiceUnavailableException(
-            'Could not generate a unique short code. Please try again.',
-        );
+    if (existingUrl) {
+      throw new ConflictException('You have already shortened this URL.');
     }
 
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        const savedUrl = await this.urlRepository.create({
+          originalUrl: createUrlDto.originalUrl,
+          shortCode: this.shortCodeGenerator.generate(),
+          userId,
+        });
 
-    async deleteUrl(urlId: string, userId: string) {
-        if (!Types.ObjectId.isValid(urlId)) {
-            throw new NotFoundException('Short URL not found');
+        return this.toResponse(savedUrl);
+      } catch (error: unknown) {
+        if (error instanceof DuplicateOriginalUrlError) {
+          throw new ConflictException('You have already shortened this URL.');
         }
 
-        const deletedUrl = await this.urlModel.findOneAndDelete({
-            _id: new Types.ObjectId(urlId),
-            userId: new Types.ObjectId(userId),
-        }).exec();
-
-        if (!deletedUrl) {
-            throw new NotFoundException('Short URL not found');
+        if (error instanceof DuplicateShortCodeError) {
+          continue;
         }
 
-        return {
-            message: 'Short URL deleted successfully',
-        };
+        throw error;
+      }
     }
 
-    
-    async getUserUrls(userId: string, query: GetUrlsQueryDto) {
-        const page = query.page ?? 1;
-        const limit = query.limit ?? 5;
-        const search = query.search?.trim() ?? '';
-        const skip = (page - 1) * limit;
+    throw new ServiceUnavailableException(
+      'Could not generate a unique short code. Please try again.',
+    );
+  }
 
-        const filter = {
-            userId: new Types.ObjectId(userId),
-        };
+  async deleteUrl(urlId: string, userId: string) {
+    const wasDeleted = await this.urlRepository.deleteByIdForUser(
+      urlId,
+      userId,
+    );
 
-        if (search) {
-            // Escape special regex characters supplied by the user.
-            const escapedSearch = search.replace(
-                /[.*+?^${}()|[\]\\]/g,
-                '\\$&',
-            );
-
-            Object.assign(filter, {
-                $or: [
-                    { originalUrl: { $regex: escapedSearch, $options: 'i' } },
-                    { shortCode: { $regex: escapedSearch, $options: 'i' } },
-                ],
-            });
-        }
-
-        const [urls, total] = await Promise.all([
-            this.urlModel
-            .find(filter)
-            .sort({ createdAt: -1 })
-            .skip(skip)
-            .limit(limit)
-            .exec(),
-
-            this.urlModel.countDocuments(filter).exec(),
-        ]);
-
-
-        const baseUrl = this._configService
-            .getOrThrow<string>('SHORT_URL_BASE')
-            .replace(/\/+$/, '');
-
-
-        const data = urls.map((url) => ({
-            id: url._id.toString(),
-            originalUrl: url.originalUrl,
-            shortCode: url.shortCode,
-            shortUrl: `${baseUrl}/${url.shortCode}`,
-            clickCount: url.clickCount,
-            createdAt: url.createdAt,
-        }));
-
-        return {
-            data,
-            total,
-            page,
-            limit,
-            totalPages: Math.ceil(total / limit),
-        };
+    if (!wasDeleted) {
+      throw new NotFoundException('Short URL not found');
     }
 
-    
-    async getOriginalUrl(shortCode: string): Promise<string> {
-        const url = await this.urlModel.findOneAndUpdate(
-            { shortCode },
-            { $inc: { clickCount: 1 } },
-            { returnDocument: 'after' },
-        )
-        .exec();
+    return { message: 'Short URL deleted successfully' };
+  }
 
-        if (!url) {
-            throw new NotFoundException('Short URL not found');
-        }
+  async getUserUrls(userId: string, query: GetUrlsQueryDto) {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 5;
+    const search = query.search?.trim() ?? '';
+    const skip = (page - 1) * limit;
 
-        return url.originalUrl;
+    const result = await this.urlRepository.findPageForUser({
+      userId,
+      search,
+      skip,
+      limit,
+    });
+
+    return {
+      data: result.items.map((url) => this.toResponse(url)),
+      total: result.total,
+      page,
+      limit,
+      totalPages: Math.ceil(result.total / limit),
+    };
+  }
+
+  async getOriginalUrl(shortCode: string): Promise<string> {
+    const originalUrl =
+      await this.urlRepository.incrementClicksAndGetOriginalUrl(shortCode);
+
+    if (!originalUrl) {
+      throw new NotFoundException('Short URL not found');
     }
 
+    return originalUrl;
+  }
 
-    private generateShortCode(): string {
-        return randomBytes(6).toString('base64url');
-    }
+  private toResponse(url: {
+    id: string;
+    originalUrl: string;
+    shortCode: string;
+    clickCount: number;
+    createdAt: Date;
+  }) {
+    const baseUrl = this.shortUrlBase.replace(/\/+$/, '');
+
+    return {
+      id: url.id,
+      originalUrl: url.originalUrl,
+      shortCode: url.shortCode,
+      shortUrl: `${baseUrl}/${url.shortCode}`,
+      clickCount: url.clickCount,
+      createdAt: url.createdAt,
+    };
+  }
 }
