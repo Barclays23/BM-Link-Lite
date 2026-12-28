@@ -1,6 +1,5 @@
 import type { LoginDto } from '../dto/login.dto.js';
 import type { RegisterDto } from '../dto/register.dto.js';
-import type { TokenIdentity, IssuedTokenPair } from './token.service.interface.js';
 
 export const AUTH_SERVICE = Symbol('AUTH_SERVICE');
 

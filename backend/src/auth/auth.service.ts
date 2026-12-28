@@ -4,7 +4,7 @@ import { RegisterDto } from './dto/register.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { PASSWORD_HASHER, type PasswordHasher } from '../users/security/password-hasher.interface.js';
 import { TOKEN_SERVICE, type TokenService } from './interfaces/token.service.interface.js';
-import { AUTH_SERVICE, type AuthServiceContract } from './interfaces/auth.service.interface.js';
+import type { AuthServiceContract } from './interfaces/auth.service.interface.js';
 
 @Injectable()
 export class AuthService implements AuthServiceContract {
