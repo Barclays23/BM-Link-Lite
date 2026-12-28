@@ -96,7 +96,7 @@ Install the following before running the application:
 
 ```bash
 git clone <YOUR_GITHUB_REPOSITORY_URL>
-cd url-shortener
+cd BM-Link-Lite
 ```
 
 Replace the placeholder with your actual repository URL.
@@ -116,17 +116,22 @@ Example:
 
 ```dotenv
 MONGODB_URI=mongodb://127.0.0.1:27017/url_shortener
-JWT_SECRET=replace_with_a_strong_random_secret
-JWT_EXPIRES_IN=15m
-SHORT_URL_BASE=http://localhost:3000
+JWT_SECRET=replace_with_a_strong_random_secret_at_least_32_characters
+JWT_REFRESH_SECRET=replace_with_a_different_strong_random_secret_at_least_32_characters
+JWT_ACCESS_EXPIRES_IN=15m
+JWT_REFRESH_EXPIRES_IN=10h
+FRONTEND_URL=http://localhost:5173
+SHORT_URL_BASE=http://localhost:3000/r
 ```
 
 Use the exact MongoDB environment variable name configured in your backend if it differs from `MONGODB_URI`.
 
 - `MONGODB_URI`: MongoDB connection string.
 - `JWT_SECRET`: Secret used to sign and verify JWTs.
-- `JWT_EXPIRES_IN`: Intended token expiry configuration; ensure the authentication module reads this variable if you want it to control token expiry.
-- `SHORT_URL_BASE`: Base URL used to generate shareable short links.
+- `JWT_REFRESH_SECRET`: Separate secret used to sign and verify refresh tokens.
+- `JWT_ACCESS_EXPIRES_IN` and `JWT_REFRESH_EXPIRES_IN`: Access-token and refresh-token lifetimes.
+- `FRONTEND_URL`: Allowed frontend origin for CORS.
+- `SHORT_URL_BASE`: Base URL used to generate shareable short links. Include `/r` at the end.
 
 Do not commit your actual `.env` file or expose your JWT secret in the repository.
 
@@ -185,7 +190,7 @@ The backend exposes the following endpoints.
 | POST | `/api/auth/logout` | Logout endpoint | Yes |
 | POST | `/api/urls` | Create a shortened URL | Yes |
 | GET | `/api/urls` | Get the current user's URLs | Yes |
-| GET | `/:code` | Redirect to the original URL | No |
+| GET | `/r/:code` | Redirect to the original URL using the short link | No |
 
 For protected endpoints, send the JWT in the request header:
 
@@ -228,7 +233,7 @@ Recommended test cases include:
 
 ### Automated Tests
 
-Automated test coverage should be added and run separately before claiming the project has a complete automated test suite. The manual Postman tests described above do not replace automated unit or end-to-end tests.
+Backend unit tests cover important user, authentication, and URL application-service behaviours using substitute implementations of their dependencies. Run `npm test`, `npm run lint`, `npm run build`, and `npm run test:e2e` from the `backend` directory before merging. Manual Postman tests remain useful for checking the full deployed application.
 
 ## Deployment
 
@@ -265,7 +270,7 @@ npm run build
 5. Deploy the generated `dist` directory.
 6. Configure the hosting provider to serve the React application correctly when users open or refresh application routes such as `/login` and `/dashboard`.
 
-Update `SHORT_URL_BASE` in the backend environment to the public backend domain used for short links. Ensure the root-level `/:code` redirect route remains accessible.
+Update `SHORT_URL_BASE` in the backend environment to the public backend domain used for short links. Ensure the public `/r/:code` redirect route remains accessible.
 
 **Deployment status:** Add the actual deployment URLs here after deployment is complete.
 
@@ -281,7 +286,7 @@ Update `SHORT_URL_BASE` in the backend environment to the public backend domain 
 - Environment secrets should not be committed to Git.
 - Production deployments should use HTTPS and appropriately restricted CORS settings.
 
-The current logout implementation clears the frontend session but does not revoke an already-issued stateless JWT on the server. The token remains usable until it expires unless server-side revocation is implemented.
+Logout rotates the user's stored token version. The access-token guard checks that version on authenticated requests, so the previous access token and refresh token are rejected after logout.
 
 ## AI Assistance Disclosure
 
@@ -295,7 +300,7 @@ AI tools were used as development assistants; understanding, validating, and mai
 
 ## Future Improvements
 
-- Add automated unit and end-to-end tests.
+- Expand automated integration and end-to-end coverage.
 - Add pagination and search to URL history.
 - Implement server-side JWT revocation or another robust logout strategy.
 - Add rate limiting and further production security hardening.

@@ -1,43 +1,30 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
-
 import { UsersModule } from '../users/users.module.js';
-
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { JwtStrategy } from './strategies/jwt.strategy.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
-
-
-
+import { TOKEN_SERVICE } from './interfaces/token.service.interface.js';
+import { JwtTokenService } from './infrastructure/jwt-token.service.js';
 
 @Module({
   imports: [
-    // Gives AuthService access to UsersService.
     UsersModule,
-
-    // Registers Passport with JWT as the default strategy.
-    PassportModule.register({
-      defaultStrategy: 'jwt',
-    }),
-
+    PassportModule.register({ defaultStrategy: 'jwt' }),
     JwtModule.register({}),
   ],
-
-  controllers: [
-    AuthController,
-  ],
-
+  controllers: [AuthController],
   providers: [
     AuthService,
     JwtStrategy,
     JwtAuthGuard,
+    {
+      provide: TOKEN_SERVICE,
+      useClass: JwtTokenService,
+    },
   ],
-
-  exports: [
-    JwtAuthGuard,
-  ],
+  exports: [JwtAuthGuard],
 })
 export class AuthModule {}
-

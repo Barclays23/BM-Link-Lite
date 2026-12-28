@@ -1,101 +1,65 @@
+import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import {
-  ConflictException,
-  Injectable,
-} from '@nestjs/common';
-
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
-import * as bcrypt from 'bcryptjs';
-import { User, UserDocument } from './schemas/user.schema.js';
+  DuplicateUserEmailError,
+  USER_REPOSITORY,
+  type UserRepository,
+} from './interfaces/user.repository.js';
+import { PASSWORD_HASHER, type PasswordHasher } from './security/password-hasher.interface.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
-
-
-
-
 
 @Injectable()
 export class UsersService {
-    constructor(
-        @InjectModel(User.name)
-        private readonly _userModel: Model<User>,
-    ) {}
+  constructor(
+    @Inject(USER_REPOSITORY)
+    private readonly userRepository: UserRepository,
+    @Inject(PASSWORD_HASHER)
+    private readonly passwordHasher: PasswordHasher,
+  ) {}
 
-    async emailExists(email: string): Promise<boolean> {
-        const normalizedEmail = email.trim().toLowerCase();
+  emailExists(email: string): Promise<boolean> {
+    return this.userRepository.emailExists(this.normalizeEmail(email));
+  }
 
-        const user = await this._userModel
-            .exists({ email: normalizedEmail })
-            .exec();
+  findByEmail(email: string) {
+    return this.userRepository.findByEmail(this.normalizeEmail(email));
+  }
 
-        // Returns true if a matching document exists, otherwise false.
-        return user !== null;
+  findAuthUserById(userId: string) {
+    return this.userRepository.findAuthUserById(userId);
+  }
+
+  async createUser(createUserDto: CreateUserDto) {
+    const email = this.normalizeEmail(createUserDto.email);
+
+    if (await this.userRepository.emailExists(email)) {
+      throw new ConflictException('A user with this email already exists');
     }
 
-    async findByEmail(email: string): Promise<UserDocument | null> {
-        const normalizedEmail = email.trim().toLowerCase();
+    const passwordHash = await this.passwordHasher.hash(createUserDto.password);
 
-        return this._userModel
-            .findOne({ email: normalizedEmail })
-            .select('+password')
-            .exec();
+    try {
+      return await this.userRepository.create({
+        name: createUserDto.name.trim(),
+        email,
+        passwordHash,
+      });
+    } catch (error: unknown) {
+      if (error instanceof DuplicateUserEmailError) {
+        throw new ConflictException('A user with this email already exists');
+      }
+
+      throw error;
     }
+  }
 
-    async findAuthUserById(userId: string): Promise<UserDocument | null> {
-        return this._userModel
-            .findById(userId)
-            .select('name email tokenVersion')
-            .exec();
-    }
+  rotateTokenVersion(
+    userId: string,
+    expectedVersion: number,
+  ): Promise<number | null> {
+    return this.userRepository.rotateTokenVersion(userId, expectedVersion);
+  }
 
-
-    async createUser(
-        createUserDto: CreateUserDto,
-    ): Promise<{
-        id: string;
-        name: string;
-        email: string;
-    }> {
-        const email = createUserDto.email.trim().toLowerCase();
-
-        const emailExists = await this.emailExists(email);
-        if (emailExists) {
-            throw new ConflictException(
-                'A user with this email already exists',
-            );
-        }
-
-        const passwordHash = await bcrypt.hash(createUserDto.password, 12);
-
-        const newUser = new this._userModel({
-            name: createUserDto.name.trim(),
-            email,
-            password: passwordHash,
-        });
-
-        const savedUser = await newUser.save();
-
-        return {
-            id: savedUser._id.toString(),
-            name: savedUser.name,
-            email: savedUser.email
-        };
-    }
-
-
-    async rotateTokenVersion(userId: string, expectedVersion: number): Promise<number | null> {
-        const user = await this._userModel.findOneAndUpdate(
-            {
-                _id: userId,
-                tokenVersion: expectedVersion,
-            },
-            {
-                $inc: { tokenVersion: 1 },
-            },
-            {
-                returnDocument: 'after',
-            },
-        ).exec();
-
-        return user ? user.tokenVersion : null;
-    }
+  private normalizeEmail(email: string): string {
+    return email.trim().toLowerCase();
+  }
 }
