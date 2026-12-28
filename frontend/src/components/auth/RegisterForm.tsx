@@ -26,7 +26,11 @@ export default function RegisterForm() {
 
     const onSubmit = async (data: RegisterFormData) => {
         try {
-            const { confirmPassword: _, ...registerPayload } = data;
+            const registerPayload = {
+                name: data.name,
+                email: data.email,
+                password: data.password,
+            };
 
             await registerUser(registerPayload);
 

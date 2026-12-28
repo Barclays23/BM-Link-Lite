@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { FilterQuery, Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
+import type { Model, QueryFilter } from 'mongoose';
 import { ShortUrl, UrlDocument } from '../schemas/url.schema.js';
 import { DuplicateOriginalUrlError } from '../errors/duplicate-original-url.error.js';
 import { DuplicateShortCodeError } from '../errors/duplicate-short-code.error.js';
@@ -49,9 +50,9 @@ export class MongooseUrlRepository implements UrlRepository {
   }
 
   async findPageForUser(query: UserUrlPageQuery): Promise<UserUrlPage> {
-    const filter: FilterQuery<ShortUrl> = { userId: new Types.ObjectId(query.userId) };
+    const filter: QueryFilter<ShortUrl> = { userId: new Types.ObjectId(query.userId) };
     if (query.search) {
-      const escapedSearch = query.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const escapedSearch = query.search.replace(/[.*+?^$()|{}[\]\\]/g, '\\$&');
       const searchExpression = new RegExp(escapedSearch, 'i');
       filter.$or = [
         { originalUrl: searchExpression },
