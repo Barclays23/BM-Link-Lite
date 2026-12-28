@@ -7,9 +7,9 @@ import {
 } from '@nestjs/common';
 import { CreateUrlDto } from './dto/create-url.dto.js';
 import { GetUrlsQueryDto } from './dto/get-urls.dto.js';
+import { DuplicateOriginalUrlError } from './errors/duplicate-original-url.error.js';
+import { DuplicateShortCodeError } from './errors/duplicate-short-code.error.js';
 import {
-  DuplicateOriginalUrlError,
-  DuplicateShortCodeError,
   URL_REPOSITORY,
   SHORT_URL_BASE,
   type UrlRepository,
@@ -18,27 +18,19 @@ import {
   SHORT_CODE_GENERATOR,
   type ShortCodeGenerator,
 } from './interfaces/short-code-generator.interface.js';
+import { URLS_SERVICE, type UrlsServiceContract } from './interfaces/urls.service.interface.js';
 
 @Injectable()
-export class UrlsService {
+export class UrlsService implements UrlsServiceContract {
   constructor(
-    @Inject(URL_REPOSITORY)
-    private readonly urlRepository: UrlRepository,
-    @Inject(SHORT_CODE_GENERATOR)
-    private readonly shortCodeGenerator: ShortCodeGenerator,
-    @Inject(SHORT_URL_BASE)
-    private readonly shortUrlBase: string,
+    @Inject(URL_REPOSITORY) private readonly urlRepository: UrlRepository,
+    @Inject(SHORT_CODE_GENERATOR) private readonly shortCodeGenerator: ShortCodeGenerator,
+    @Inject(SHORT_URL_BASE) private readonly shortUrlBase: string,
   ) {}
 
   async createUrl(createUrlDto: CreateUrlDto, userId: string) {
-    const existingUrl = await this.urlRepository.findByOriginalUrl(
-      createUrlDto.originalUrl,
-      userId,
-    );
-
-    if (existingUrl) {
-      throw new ConflictException('You have already shortened this URL.');
-    }
+    const existingUrl = await this.urlRepository.findByOriginalUrl(createUrlDto.originalUrl, userId);
+    if (existingUrl) throw new ConflictException('You have already shortened this URL.');
 
     for (let attempt = 0; attempt < 5; attempt += 1) {
       try {
@@ -47,36 +39,22 @@ export class UrlsService {
           shortCode: this.shortCodeGenerator.generate(),
           userId,
         });
-
         return this.toResponse(savedUrl);
       } catch (error: unknown) {
         if (error instanceof DuplicateOriginalUrlError) {
           throw new ConflictException('You have already shortened this URL.');
         }
-
-        if (error instanceof DuplicateShortCodeError) {
-          continue;
-        }
-
+        if (error instanceof DuplicateShortCodeError) continue;
         throw error;
       }
     }
 
-    throw new ServiceUnavailableException(
-      'Could not generate a unique short code. Please try again.',
-    );
+    throw new ServiceUnavailableException('Could not generate a unique short code. Please try again.');
   }
 
   async deleteUrl(urlId: string, userId: string) {
-    const wasDeleted = await this.urlRepository.deleteByIdForUser(
-      urlId,
-      userId,
-    );
-
-    if (!wasDeleted) {
-      throw new NotFoundException('Short URL not found');
-    }
-
+    const wasDeleted = await this.urlRepository.deleteByIdForUser(urlId, userId);
+    if (!wasDeleted) throw new NotFoundException('Short URL not found');
     return { message: 'Short URL deleted successfully' };
   }
 
@@ -84,12 +62,10 @@ export class UrlsService {
     const page = query.page ?? 1;
     const limit = query.limit ?? 5;
     const search = query.search?.trim() ?? '';
-    const skip = (page - 1) * limit;
-
     const result = await this.urlRepository.findPageForUser({
       userId,
       search,
-      skip,
+      skip: (page - 1) * limit,
       limit,
     });
 
@@ -103,13 +79,8 @@ export class UrlsService {
   }
 
   async getOriginalUrl(shortCode: string): Promise<string> {
-    const originalUrl =
-      await this.urlRepository.incrementClicksAndGetOriginalUrl(shortCode);
-
-    if (!originalUrl) {
-      throw new NotFoundException('Short URL not found');
-    }
-
+    const originalUrl = await this.urlRepository.incrementClicksAndGetOriginalUrl(shortCode);
+    if (!originalUrl) throw new NotFoundException('Short URL not found');
     return originalUrl;
   }
 
@@ -121,7 +92,6 @@ export class UrlsService {
     createdAt: Date;
   }) {
     const baseUrl = this.shortUrlBase.replace(/\/+$/, '');
-
     return {
       id: url.id,
       originalUrl: url.originalUrl,

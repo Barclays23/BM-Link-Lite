@@ -1,15 +1,13 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { UrlsController } from './urls.controller.js';
-import { UrlsService } from './urls.service.js';
-
-
-
+import { URLS_SERVICE } from './interfaces/urls.service.interface.js';
 
 describe('UrlsController', () => {
   let controller: UrlsController;
 
   const mockUrlsService = {
     createUrl: vi.fn(),
+    deleteUrl: vi.fn(),
     getUserUrls: vi.fn(),
     getOriginalUrl: vi.fn(),
   };
@@ -17,14 +15,8 @@ describe('UrlsController', () => {
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [UrlsController],
-      providers: [
-        {
-          provide: UrlsService,
-          useValue: mockUrlsService,
-        },
-      ],
+      providers: [{ provide: URLS_SERVICE, useValue: mockUrlsService }],
     }).compile();
-
     controller = module.get<UrlsController>(UrlsController);
   });
 

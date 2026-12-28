@@ -1,109 +1,68 @@
-import {
-  Body,
-  Controller,
-  Get,
-  Post,
-  Req,
-  Res,
-  UseGuards,
-} from '@nestjs/common';
-
-import type { Request, Response as ExpressResponse, } from 'express';
-
-import { AuthService } from './auth.service.js';
+import { Body, Controller, Get, Inject, Post, Req, Res, UseGuards } from '@nestjs/common';
+import type { Request, Response as ExpressResponse } from 'express';
 import { RegisterDto } from './dto/register.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { clearRefreshTokenCookie, setRefreshTokenCookie } from '../utils/refreshCookie.utils.js';
+import { AUTH_SERVICE, type AuthServiceContract } from './interfaces/auth.service.interface.js';
 
-
-// Type for requests that have passed the JWT guard.
 interface AuthenticatedRequest extends Request {
-    user: {
-        userId: string;
-        email: string;
-        name: string;
-    };
+  user: { userId: string; email: string; name: string };
 }
-
-
-
-
 
 @Controller('auth')
 export class AuthController {
-    constructor(
-        private readonly _authService: AuthService,
-    ) {}
+  constructor(
+    @Inject(AUTH_SERVICE)
+    private readonly authService: AuthServiceContract,
+  ) {}
 
-    // POST /api/auth/register
-    @Post('register')
-    async register(@Body() registerDto: RegisterDto) {
-        return this._authService.register(registerDto);
-    }
+  @Post('register')
+  register(@Body() registerDto: RegisterDto) {
+    return this.authService.register(registerDto);
+  }
 
-    // POST /api/auth/login
-    @Post('login')
-    async login(
-        @Body() loginDto: LoginDto,
-        @Res({ passthrough: true }) res: ExpressResponse
-    ) {
-        const result = await this._authService.login(loginDto);
+  @Post('login')
+  async login(
+    @Body() loginDto: LoginDto,
+    @Res({ passthrough: true }) res: ExpressResponse,
+  ) {
+    const result = await this.authService.login(loginDto);
+    setRefreshTokenCookie(res, result.refreshToken);
+    return {
+      message: result.message,
+      accessToken: result.accessToken,
+      user: result.user,
+    };
+  }
 
-        setRefreshTokenCookie(res, result.refreshToken);
+  @Post('refresh')
+  async refresh(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: ExpressResponse,
+  ) {
+    const result = await this.authService.refreshTheToken(req.cookies?.refreshToken);
+    setRefreshTokenCookie(res, result.refreshToken);
+    return {
+      message: result.message,
+      accessToken: result.accessToken,
+      user: result.user,
+    };
+  }
 
-        return {
-            message: result.message,
-            accessToken: result.accessToken,
-            user: result.user,
-        };
-    }
+  @UseGuards(JwtAuthGuard)
+  @Get('me')
+  getCurrentUser(@Req() request: AuthenticatedRequest) {
+    return { user: request.user };
+  }
 
-
-    @Post('refresh')
-    async refresh(
-        @Req() req: Request,
-        @Res({ passthrough: true }) res: ExpressResponse,
-    ) {
-        const refreshToken = req.cookies?.refreshToken;
-
-        const result = await this._authService.refreshTheToken(
-            refreshToken,
-        );
-
-        setRefreshTokenCookie(res, result.refreshToken);
-
-        return {
-            message: result.message,
-            accessToken: result.accessToken,
-            user: result.user,
-        };
-    }
-
-
-    // GET /api/auth/me
-    // Requires a valid JWT.
-    @UseGuards(JwtAuthGuard)
-    @Get('me')
-    getCurrentUser(@Req() request: AuthenticatedRequest) {
-        return {
-            user: request.user,
-        };
-    }
-
-    // POST /api/auth/logout
-    // Requires a valid JWT.
-    @Post('logout')
-    async logout(
-        @Req() req: Request,
-        @Res({ passthrough: true }) res: ExpressResponse
-    ) {
-        await this._authService.logout(req.cookies?.refreshToken);
-
-        clearRefreshTokenCookie(res);
-
-        return {
-            message: 'Logout successful',
-        };
-    }
+  @Post('logout')
+  async logout(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: ExpressResponse,
+  ) {
+    await this.authService.logout(req.cookies?.refreshToken);
+    clearRefreshTokenCookie(res);
+    return { message: 'Logout successful' };
+  }
 }

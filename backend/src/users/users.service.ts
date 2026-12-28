@@ -1,14 +1,15 @@
 import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import {
-  DuplicateUserEmailError,
   USER_REPOSITORY,
   type UserRepository,
 } from './interfaces/user.repository.js';
+import { DuplicateUserEmailError } from './errors/duplicate-user-email.error.js';
 import { PASSWORD_HASHER, type PasswordHasher } from './security/password-hasher.interface.js';
+import { USERS_SERVICE, type UsersServiceContract } from './interfaces/users.service.interface.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
 
 @Injectable()
-export class UsersService {
+export class UsersService implements UsersServiceContract {
   constructor(
     @Inject(USER_REPOSITORY)
     private readonly userRepository: UserRepository,
@@ -47,15 +48,11 @@ export class UsersService {
       if (error instanceof DuplicateUserEmailError) {
         throw new ConflictException('A user with this email already exists');
       }
-
       throw error;
     }
   }
 
-  rotateTokenVersion(
-    userId: string,
-    expectedVersion: number,
-  ): Promise<number | null> {
+  rotateTokenVersion(userId: string, expectedVersion: number): Promise<number | null> {
     return this.userRepository.rotateTokenVersion(userId, expectedVersion);
   }
 

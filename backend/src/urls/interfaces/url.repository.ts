@@ -28,27 +28,11 @@ export interface UserUrlPage {
   total: number;
 }
 
-/**
- * Persistence contract for short URLs. No Mongoose types escape this boundary.
- */
+/** Persistence contract for short URLs. */
 export interface UrlRepository {
   findByOriginalUrl(originalUrl: string, userId: string): Promise<ShortUrlRecord | null>;
   create(input: NewShortUrlRecord): Promise<ShortUrlRecord>;
   deleteByIdForUser(urlId: string, userId: string): Promise<boolean>;
   findPageForUser(query: UserUrlPageQuery): Promise<UserUrlPage>;
   incrementClicksAndGetOriginalUrl(shortCode: string): Promise<string | null>;
-}
-
-export class DuplicateShortCodeError extends Error {
-  constructor() {
-    super('Generated short code already exists');
-    this.name = 'DuplicateShortCodeError';
-  }
-}
-
-export class DuplicateOriginalUrlError extends Error {
-  constructor() {
-    super('This user has already shortened the URL');
-    this.name = 'DuplicateOriginalUrlError';
-  }
 }

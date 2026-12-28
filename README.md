@@ -309,3 +309,50 @@ AI tools were used as development assistants; understanding, validating, and mai
 ## Author
 
 Developed as a learning and technical assessment project to demonstrate full-stack development using NestJS, React, TypeScript, MongoDB, and JWT authentication.
+
+
+## Layered Architecture and SOLID Dependency Boundaries
+
+The backend follows an explicit dependency direction:
+
+```text
+HTTP request
+    |
+    v
+Controller (inbound adapter)
+    |
+    v
+Service contract (interface)
+    ^
+    |
+Service implementation
+    |
+    v
+Repository / security / token contracts
+    ^
+    |
+Infrastructure implementations
+```
+
+Controllers are the HTTP entry points. They depend on service interfaces through NestJS injection tokens, not concrete service classes. Service implementations also depend on repository and infrastructure interfaces. NestJS modules are the composition root: they bind each interface token to its concrete implementation.
+
+Interface declarations and concrete implementations live in separate files. For example:
+
+- `auth/interfaces/auth.service.interface.ts` and `auth/auth.service.ts`
+- `users/interfaces/users.service.interface.ts` and `users/users.service.ts`
+- `urls/interfaces/urls.service.interface.ts` and `urls/urls.service.ts`
+- Repository contracts live in `interfaces/`; Mongoose adapters live in `persistence/`.
+- Domain duplicate-key errors live in dedicated `errors/` files, not inside interface files.
+
+There is intentionally no controller interface. Controllers are inbound HTTP adapters and no other layer depends on or substitutes a controller. The controller's dependency boundary is the service interface it consumes. Adding an interface for a controller that has no consumer would add indirection without improving DIP.
+
+### Service interface injection tokens
+
+| Controller / consumer | Injected abstraction | Implementation bound in module |
+|---|---|---|
+| AuthController | `AUTH_SERVICE` / `AuthServiceContract` | `AuthService` |
+| UsersController | `USERS_SERVICE` / `UsersServiceContract` | `UsersService` |
+| UrlsController and RedirectController | `URLS_SERVICE` / `UrlsServiceContract` | `UrlsService` |
+| AuthService and JwtStrategy | `USERS_SERVICE` | `UsersService` |
+
+This keeps the controller, service, and repository boundaries replaceable and independently testable.

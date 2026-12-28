@@ -2,15 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { FilterQuery, Model, Types } from 'mongoose';
 import { ShortUrl, UrlDocument } from '../schemas/url.schema.js';
-import {
-  DuplicateOriginalUrlError,
-  DuplicateShortCodeError,
-  type NewShortUrlRecord,
-  type ShortUrlRecord,
-  type UrlRepository,
-  type UserUrlPage,
-  type UserUrlPageQuery,
-} from '../interfaces/url.repository.js';
+import { DuplicateOriginalUrlError } from '../errors/duplicate-original-url.error.js';
+import { DuplicateShortCodeError } from '../errors/duplicate-short-code.error.js';
+import type { NewShortUrlRecord, ShortUrlRecord, UrlRepository, UserUrlPage, UserUrlPageQuery } from '../interfaces/url.repository.js';
 
 @Injectable()
 export class MongooseUrlRepository implements UrlRepository {
@@ -19,14 +13,11 @@ export class MongooseUrlRepository implements UrlRepository {
     private readonly urlModel: Model<ShortUrl>,
   ) {}
 
-  async findByOriginalUrl(
-    originalUrl: string,
-    userId: string,
-  ): Promise<ShortUrlRecord | null> {
-    const url = await this.urlModel
-      .findOne({ originalUrl, userId: new Types.ObjectId(userId) })
-      .exec();
-
+  async findByOriginalUrl(originalUrl: string, userId: string): Promise<ShortUrlRecord | null> {
+    const url = await this.urlModel.findOne({
+      originalUrl,
+      userId: new Types.ObjectId(userId),
+    }).exec();
     return url ? this.toRecord(url) : null;
   }
 
@@ -38,7 +29,6 @@ export class MongooseUrlRepository implements UrlRepository {
         userId: new Types.ObjectId(input.userId),
         clickCount: 0,
       }).save();
-
       return this.toRecord(url);
     } catch (error: unknown) {
       this.throwDomainDuplicateError(error);
@@ -47,32 +37,19 @@ export class MongooseUrlRepository implements UrlRepository {
   }
 
   async deleteByIdForUser(urlId: string, userId: string): Promise<boolean> {
-    if (!Types.ObjectId.isValid(urlId)) {
-      return false;
-    }
-
-    const deletedUrl = await this.urlModel
-      .findOneAndDelete({
-        _id: new Types.ObjectId(urlId),
-        userId: new Types.ObjectId(userId),
-      })
-      .exec();
-
+    if (!Types.ObjectId.isValid(urlId)) return false;
+    const deletedUrl = await this.urlModel.findOneAndDelete({
+      _id: new Types.ObjectId(urlId),
+      userId: new Types.ObjectId(userId),
+    }).exec();
     return deletedUrl !== null;
   }
 
   async findPageForUser(query: UserUrlPageQuery): Promise<UserUrlPage> {
-    const filter: FilterQuery<ShortUrl> = {
-      userId: new Types.ObjectId(query.userId),
-    };
-
+    const filter: FilterQuery<ShortUrl> = { userId: new Types.ObjectId(query.userId) };
     if (query.search) {
-      const escapedSearch = query.search.replace(
-        /[.*+?^${}()|[\]\\]/g,
-        '\\$&',
-      );
+      const escapedSearch = query.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const searchExpression = new RegExp(escapedSearch, 'i');
-
       filter.$or = [
         { originalUrl: searchExpression },
         { shortCode: searchExpression },
@@ -80,32 +57,18 @@ export class MongooseUrlRepository implements UrlRepository {
     }
 
     const [urls, total] = await Promise.all([
-      this.urlModel
-        .find(filter)
-        .sort({ createdAt: -1 })
-        .skip(query.skip)
-        .limit(query.limit)
-        .exec(),
+      this.urlModel.find(filter).sort({ createdAt: -1 }).skip(query.skip).limit(query.limit).exec(),
       this.urlModel.countDocuments(filter).exec(),
     ]);
-
-    return {
-      items: urls.map((url) => this.toRecord(url)),
-      total,
-    };
+    return { items: urls.map((url) => this.toRecord(url)), total };
   }
 
-  async incrementClicksAndGetOriginalUrl(
-    shortCode: string,
-  ): Promise<string | null> {
-    const url = await this.urlModel
-      .findOneAndUpdate(
-        { shortCode },
-        { $inc: { clickCount: 1 } },
-        { returnDocument: 'after' },
-      )
-      .exec();
-
+  async incrementClicksAndGetOriginalUrl(shortCode: string): Promise<string | null> {
+    const url = await this.urlModel.findOneAndUpdate(
+      { shortCode },
+      { $inc: { clickCount: 1 } },
+      { returnDocument: 'after' },
+    ).exec();
     return url?.originalUrl ?? null;
   }
 
@@ -121,34 +84,14 @@ export class MongooseUrlRepository implements UrlRepository {
   }
 
   private throwDomainDuplicateError(error: unknown): void {
-    if (
-      typeof error !== 'object' ||
-      error === null ||
-      !('code' in error) ||
-      error.code !== 11000
-    ) {
-      return;
-    }
-
+    if (typeof error !== 'object' || error === null || !('code' in error) || error.code !== 11000) return;
     const duplicate = error as {
       keyPattern?: Record<string, unknown>;
       keyValue?: Record<string, unknown>;
-      message?: string;
     };
-    const duplicateFields = {
-      ...duplicate.keyPattern,
-      ...duplicate.keyValue,
-    };
-
-    if ('shortCode' in duplicateFields) {
-      throw new DuplicateShortCodeError();
-    }
-
-    if ('originalUrl' in duplicateFields && 'userId' in duplicateFields) {
-      throw new DuplicateOriginalUrlError();
-    }
-
-    // An unknown unique-index violation is not safe to retry as a short-code collision.
+    const fields = { ...duplicate.keyPattern, ...duplicate.keyValue };
+    if ('shortCode' in fields) throw new DuplicateShortCodeError();
+    if ('originalUrl' in fields && 'userId' in fields) throw new DuplicateOriginalUrlError();
     throw error;
   }
 }

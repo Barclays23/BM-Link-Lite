@@ -38,8 +38,21 @@ npm run test:e2e
 - `auth/`: authentication controller, application service, JWT strategy/guard, token contract, and JWT adapter.
 - `users/`: user application service, repository contract, Mongoose repository adapter, and password-hashing contract/adapter.
 - `urls/`: URL application service, repository contract, Mongoose repository adapter, short-code generator contract/adapter, and redirect controller.
-- Controllers depend on application services. Application services depend on interfaces. NestJS modules bind the interfaces to infrastructure implementations using injection tokens.
+- Controllers depend on service interfaces, never concrete service classes. Service implementations depend on repository and infrastructure interfaces. NestJS modules bind each interface token to its concrete implementation.
 
 This separation applies SOLID principles, particularly Dependency Inversion: business rules do not directly depend on Mongoose models, bcrypt, JWT implementation details, or the random-code implementation. The unit tests provide substitute implementations of these contracts so service behaviour can be tested without a database.
 
 See the repository-level [README](../README.md) for the complete project requirements, API table, frontend setup, deployment notes, and AI-assistance disclosure.
+
+
+### Layer contracts and implementations
+
+The service contracts are separate from their implementations:
+
+- `auth/interfaces/auth.service.interface.ts` → `auth/auth.service.ts`
+- `users/interfaces/users.service.interface.ts` → `users/users.service.ts`
+- `urls/interfaces/urls.service.interface.ts` → `urls/urls.service.ts`
+
+Controllers inject `AUTH_SERVICE`, `USERS_SERVICE`, and `URLS_SERVICE` tokens with the corresponding service contract types. The JWT strategy also consumes `UsersServiceContract`, not the concrete `UsersService`.
+
+There is no separate controller interface because controllers are inbound HTTP adapters, not dependencies consumed by another layer. Their abstraction boundary is the service interface injected into the controller. Interface files contain contracts only; concrete implementations and domain error classes are stored in their own files.
